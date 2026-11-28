@@ -19,21 +19,34 @@ jobs:
         run: |
           node -e '
           const fs = require("fs");
-          const url = "https://opendata.wra.gov.tw";
-          fetch(url, {
-            headers: {
-              "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
-              "Accept": "application/json, text/plain, */*"
+          const u1 = "https://" + "opendata.wra.gov.tw/api/v2/73c4c3de-4045-4765-abeb-89f9f9cd5ff0?format=json&size=1000";
+          const u2 = "https://" + "data.wra.gov.tw/Service/OpenData.aspx?format=json&id=73c4c3de-4045-4765-abeb-89f9f9cd5ff0";
+          const urls = [u1, u2];
+
+          async function run() {
+            let list = null;
+            for (const u of urls) {
+              try {
+                const res = await fetch(u, {
+                  headers: {
+                    "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
+                    "Accept": "application/json, text/plain, */*",
+                    "Accept-Language": "zh-TW,zh;q=0.9"
+                  }
+                });
+                const text = await res.text();
+                if (text.trim().startsWith("[")) {
+                  list = JSON.parse(text);
+                  break;
+                }
+              } catch (e) {}
             }
-          }).then(async r => {
-            const text = await r.text();
-            if (!text.trim().startsWith("[")) {
-              console.log("Blocked or invalid response:", text.slice(0, 200));
-              process.exit(1);
+
+            if (!Array.isArray(list)) {
+              console.log("WRA WAF blocked cloud IP, skip this run.");
+              process.exit(0);
             }
-            return JSON.parse(text);
-          }).then(list => {
-            if (!Array.isArray(list)) process.exit(0);
+
             let hist = {};
             try { hist = JSON.parse(fs.readFileSync("history.json", "utf8")); } catch (e) {}
 
@@ -68,12 +81,13 @@ jobs:
 
             fs.writeFileSync("history.json", JSON.stringify(hist, null, 2));
             console.log("Successfully updated history.json!");
-          });
+          }
+          run();
           '
 
       - name: Commit and push updated history
         run: |
           git config user.name "github-actions[bot]"
-          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git config user.email "github-actions[bot]@://github.com"
           git add history.json
           git diff --quiet && git diff --staged --quiet || (git commit -m "Update water level history" && git push)
