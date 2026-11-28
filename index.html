@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>台灣溪流划船區間水位歷線圖</title>
+    <style>
+        body { margin: 0; padding: 20px 14px; background: #f1f5f9; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; display: flex; justify-content: center; }
+        .card { background: white; width: 100%; max-width: 520px; border-radius: 14px; padding: 20px; box-shadow: 0 6px 24px rgba(0,0,0,0.08); border: 1px solid #e2e8f0; }
+        .route-select { width: 100%; padding: 10px 12px; border-radius: 8px; border: 1px solid #cbd5e1; background: #f8fafc; font-size: 14px; font-weight: bold; color: #1e293b; margin-bottom: 12px; cursor: pointer; }
+        
+        .wra-header { background: #0284c7; color: white; padding: 10px 14px; border-radius: 8px; font-size: 15px; font-weight: bold; margin-bottom: 12px; display: flex; justify-content: space-between; align-items: center; }
+        .route-tag { font-size: 12px; color: #0369a1; background: #e0f2fe; padding: 4px 10px; border-radius: 6px; font-weight: bold; display: inline-block; margin-bottom: 10px; }
+
+        .control-row { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px; padding-bottom: 12px; border-bottom: 1px solid #e2e8f0; }
+        .water-nums { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; }
+        .live-label { font-size: 13px; color: #475569; font-weight: bold; }
+        .live-value { font-size: 24px; font-weight: 800; color: #0284c7; }
+        .ref-badge { font-size: 12px; font-weight: bold; color: #dc2626; background: #fef2f2; border: 1px solid #fecaca; padding: 3px 8px; border-radius: 6px; }
+
+        /* 仿水利署水文資訊網：分資料 / 時資料 單選列 */
+        .radio-bar { display: flex; align-items: center; gap: 16px; margin-top: 12px; font-size: 14px; font-weight: bold; color: #334155; }
+        .radio-label { display: inline-flex; align-items: center; gap: 5px; cursor: pointer; }
+        .radio-label input { accent-color: #d97706; width: 16px; height: 16px; cursor: pointer; }
+
+        .meta-info { font-size: 11px; color: #64748b; margin-top: 8px; display: flex; justify-content: space-between; }
+        .chart-box { margin-top: 12px; background: #ffffff; border: 1px solid #e2e8f0; border-radius: 8px; padding: 12px 8px 6px 8px; }
+        .chart-header { display: flex; justify-content: space-between; font-size: 11px; color: #64748b; margin-bottom: 6px; padding: 0 6px; }
+        svg { width: 100%; height: 215px; display: block; overflow: visible; }
+    </style>
+</head>
+<body>
+
+<div class="card">
+    <select class="route-select" onchange="selectRoute(this.value)">
+        <option value="beishi">自訂區間：北勢溪 思源橋 ➔ 坪林國中</option>
+        <option value="keelung">自訂區間：基隆河 大華 ➔ 猴硐</option>
+        <option value="yufeng">自訂區間：玉峰溪 玉峰大橋 ➔ 三光大橋</option>
+        <option value="sanguang">自訂區間：北橫三光溪（稜角）</option>
+        <option value="lanyang">自訂區間：蘭陽溪 四季民宿 ➔ 獨立山工務段</option>
+        <option value="shangping">自訂區間：上坪溪下段 獵人學校 ➔ 燥樹排水頭伯公</option>
+    </select>
+
+    <div class="wra-header">
+        <span id="station-title">歷線圖 - 思源橋 (1140H099) - 水位歷線圖</span>
+    </div>
+
+    <div class="route-tag" id="route-tag">🚣‍♂️ 區間：北勢溪 思源橋 ➔ 坪林國中 (約9.5km)</div>
+
+    <div class="control-row">
+        <div class="water-nums">
+            <div><span class="live-label">即時水位：</span><span class="live-value" id="live-water">263.35m</span></div>
+            <div class="ref-badge" id="ref-water">🚩 參考水位：263.50m</div>
+        </div>
+    </div>
+
+    <div class="radio-bar">
+        <label class="radio-label"><input type="radio" name="dtype" value="min" onchange="renderChart('min')"> 分資料</label>
+        <label class="radio-label"><input type="radio" name="dtype" value="hr" checked onchange="renderChart('hr')"> 時資料</label>
+    </div>
+
+    <div class="meta-info">
+        <span id="station-id">測站代號：1140H099（淡水河水系）</span>
+        <span id="update-time">同步水利署數據中...</span>
+    </div>
+
+    <div class="chart-box">
+        <div class="chart-header">
+            <span>水位(m)</span>
+            <span id="chart-range" style="color:#0284c7; font-weight:bold;">高: 263.37 / 低: 263.35</span>
+        </div>
+        <svg id="hydro-svg" viewBox="0 0 460 215"></svg>
+    </div>
+</div>
+
+<script src="./app.js"></script>
+</body>
+</html>
