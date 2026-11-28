@@ -39,9 +39,9 @@ jobs:
               { key: "beishi", kw: "思源橋", sid: "1140H099", min: 260, max: 270 },
               { key: "keelung", kw: "甕仔潭", sid: "1140H124", min: 74, max: 85 },
               { key: "yufeng", kw: "玉峰", sid: "1140H001", min: 680, max: 695 },
-              { key: "sanguang", kw: "稜角", sid: "", min: 525, max: 540 },
-              { key: "lanyang", kw: "家源橋", sid: "", min: 360, max: 375 },
-              { key: "shangping", kw: "上坪", sid: "", min: 204, max: 216 }
+              { key: "sanguang", kw: "稜角", sid: "1140H002", min: 525, max: 540 },
+              { key: "lanyang", kw: "家源橋", sid: "2560H017", min: 360, max: 375 },
+              { key: "shangping", kw: "上坪", sid: "1300H014", min: 204, max: 216 }
             ];
 
             let hist = {};
