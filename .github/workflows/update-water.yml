@@ -22,52 +22,61 @@ jobs:
           node -e '
           const fs = require("fs");
           const { execSync } = require("child_process");
-          const base = "https://" + "sta.ci.taiwan.gov.tw/STA_WaterResource_v2/v1.0/Datastreams";
+          const base = "https://" + "sta.ci.taiwan.gov.tw/STA_WaterResource_v2/v1.0/Things";
 
           const targets = [
-            { key: "beishi", kw: "思源橋", sid: "1140H099" },
-            { key: "keelung", kw: "甕仔潭", sid: "1140H124" },
-            { key: "yufeng", kw: "玉峰", sid: "1140H001" },
-            { key: "sanguang", kw: "稜角", sid: "" },
-            { key: "lanyang", kw: "家源橋", sid: "" },
-            { key: "shangping", kw: "上坪", sid: "" }
+            { key: "beishi", kw: "思源橋", sid: "1140H099", min: 260, max: 270 },
+            { key: "keelung", kw: "甕仔潭", sid: "1140H124", min: 74, max: 85 },
+            { key: "yufeng", kw: "玉峰", sid: "1140H001", min: 680, max: 695 },
+            { key: "sanguang", kw: "稜角", sid: "", min: 525, max: 540 },
+            { key: "lanyang", kw: "家源橋", sid: "", min: 360, max: 375 },
+            { key: "shangping", kw: "上坪", sid: "", min: 204, max: 216 }
           ];
 
           let hist = {};
           try { hist = JSON.parse(fs.readFileSync("history.json", "utf8")); } catch (e) {}
 
+          // 1. 一次取得所有水利署河川水位站清單（不含Observations，速度極快）
+          const listUrl = base + "?$top=1000&$select=name,properties&$expand=Datastreams($select=id,name)";
+          const listText = execSync("curl -sk --max-time 20 \"" + listUrl + "\"").toString();
+          const things = (JSON.parse(listText).value) || [];
+          console.log("Total Civil IoT stations loaded: " + things.length);
+
           for (const t of targets) {
             try {
-              let cond = "substringof(\x27水位\x27,name) and substringof(\x27" + t.kw + "\x27,Thing/name)";
-              if (t.sid) {
-                cond = "substringof(\x27水位\x27,name) and (substringof(\x27" + t.kw + "\x27,Thing/name) or Thing/properties/StationID eq \x27" + t.sid + "\x27)";
-              }
-              const url = base + "?$filter=" + encodeURIComponent(cond) + "&$expand=" + encodeURIComponent("Thing,Observations($top=48;$orderby=phenomenonTime desc)");
+              const matched = things.find(th => {
+                const rawStr = JSON.stringify(th);
+                return (t.sid && rawStr.includes(t.sid)) || rawStr.includes(t.kw);
+              });
 
-              const text = execSync("curl -sk --max-time 15 \"" + url + "\"").toString();
-              if (!text.trim().startsWith("{")) {
-                console.log("Blocked or non-JSON for " + t.key + ": " + text.slice(0, 100));
+              if (!matched || !matched.Datastreams || matched.Datastreams.length === 0) {
+                console.log(t.key + ": station not found");
                 continue;
               }
 
-              const json = JSON.parse(text);
-              const dsList = json.value || [];
-              console.log(t.key + " matched datastreams: " + dsList.length);
+              // 尋找屬於水位的 Datastream（若只有一個就直接取用）
+              const ds = matched.Datastreams.find(d => JSON.stringify(d).includes("水位") || JSON.stringify(d).toLowerCase().includes("level")) || matched.Datastreams[0];
+              const dsId = ds["@iot.id"];
 
-              for (const ds of dsList) {
-                const obs = ds.Observations || [];
-                const valid = obs.filter(o => !isNaN(parseFloat(o.result)));
-                if (valid.length > 0) {
-                  const sorted = valid.reverse().map(o => {
-                    const d = new Date(new Date(o.phenomenonTime).getTime() + 8 * 3600 * 1000);
-                    const timeStr = d.toISOString().replace("T", " ").slice(5, 16);
-                    const stCode = (ds.Thing && ds.Thing.properties && ds.Thing.properties.StationID) ? ds.Thing.properties.StationID : t.kw;
-                    return { t: timeStr, v: parseFloat(o.result), sid: stCode };
-                  });
-                  hist[t.key] = sorted;
-                  console.log("Saved " + t.key + ": " + sorted.length + " records, latest=" + sorted[sorted.length - 1].v);
-                  break;
-                }
+              // 2. 針對該測站抓取過去 48 筆真實歷史觀測值
+              const obsUrl = "https://" + "sta.ci.taiwan.gov.tw/STA_WaterResource_v2/v1.0/Datastreams(" + dsId + ")/Observations?$top=48&$orderby=phenomenonTime%20desc";
+              const obsText = execSync("curl -sk --max-time 15 \"" + obsUrl + "\"").toString();
+              const obs = (JSON.parse(obsText).value) || [];
+
+              const valid = obs.filter(o => {
+                const v = parseFloat(o.result);
+                return !isNaN(v) && v >= t.min && v <= t.max;
+              });
+
+              if (valid.length > 0) {
+                const sorted = valid.reverse().map(o => {
+                  const d = new Date(new Date(o.phenomenonTime).getTime() + 8 * 3600 * 1000);
+                  const timeStr = d.toISOString().replace("T", " ").slice(5, 16);
+                  const stCode = (matched.properties && (matched.properties.StationID || matched.properties.stationID)) || t.sid || t.kw;
+                  return { t: timeStr, v: parseFloat(o.result), sid: stCode };
+                });
+                hist[t.key] = sorted;
+                console.log("Saved " + t.key + " (" + matched.name + "): " + sorted.length + " records, latest=" + sorted[sorted.length - 1].v);
               }
             } catch (e) {
               console.log("Error " + t.key + ": " + e.message);
