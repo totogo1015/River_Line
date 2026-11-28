@@ -1,0 +1,66 @@
+name: Auto Update Water Level
+
+on:
+  schedule:
+    - cron: '*/15 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  update-data:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Fetch WRA Open Data and update history.json
+        run: |
+          node -e '
+          const fs = require("fs");
+          const url = "https://wra.gov.tw";
+          fetch(url).then(r => r.json()).then(list => {
+            if (!Array.isArray(list)) process.exit(0);
+            let hist = {};
+            try { hist = JSON.parse(fs.readFileSync("history.json", "utf8")); } catch (e) {}
+
+            const targets = [
+              { key: "beishi", id: "1140H099", prefix: "1140", min: 260, max: 270 },
+              { key: "keelung", id: "1140H124", prefix: "1140", min: 74, max: 85 },
+              { key: "yufeng", id: "1140H001", prefix: "1140", min: 680, max: 695 },
+              { key: "sanguang", prefix: "1140", min: 525, max: 540 },
+              { key: "lanyang", prefix: "1010", min: 360, max: 375 },
+              { key: "shangping", prefix: "1290", min: 204, max: 216 }
+            ];
+
+            targets.forEach(t => {
+              let st = t.id ? list.find(x => (x.stationid || "").trim() === t.id) : null;
+              if (!st) {
+                st = list.find(x => {
+                  const v = parseFloat(x.waterlevel);
+                  return (x.stationid || "").startsWith(t.prefix) && v >= t.min && v <= t.max;
+                });
+              }
+              if (st && st.waterlevel) {
+                const val = parseFloat(st.waterlevel);
+                const timeStr = (st.datetime || new Date().toISOString()).replace("T", " ").slice(5, 16);
+                if (!hist[t.key]) hist[t.key] = [];
+                const last = hist[t.key].slice(-1)[0];
+                if (!last || last.t !== timeStr) {
+                  hist[t.key].push({ t: timeStr, v: val, sid: st.stationid.trim() });
+                  if (hist[t.key].length > 144) hist[t.key].shift();
+                }
+              }
+            });
+
+            fs.writeFileSync("history.json", JSON.stringify(hist, null, 2));
+          });
+          '
+
+      - name: Commit and push updated history
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@://github.com"
+          git add history.json
+          git diff --quiet && git diff --staged --quiet || (git commit -m "Update water level history" && git push)
