@@ -19,15 +19,15 @@ jobs:
         run: |
           node -e '
           const fs = require("fs");
-          const base = "https://" + "sta.ci.taiwan.gov.tw/STA_WaterResource_v2/v1.0/Things";
+          const base = "https://" + "sta.ci.taiwan.gov.tw/STA_WaterResource_v2/v1.0/Datastreams";
 
           const targets = [
-            { key: "beishi", keyword: "思源橋", min: 260, max: 270 },
-            { key: "keelung", keyword: "甕仔潭橋", min: 74, max: 85 },
-            { key: "yufeng", keyword: "玉峰", min: 680, max: 695 },
-            { key: "sanguang", keyword: "稜角", min: 525, max: 540 },
-            { key: "lanyang", keyword: "家源橋", min: 360, max: 375 },
-            { key: "shangping", keyword: "上坪", min: 204, max: 216 }
+            { key: "beishi", kw: "思源橋", sid: "1140H099" },
+            { key: "keelung", kw: "甕仔潭", sid: "1140H124" },
+            { key: "yufeng", kw: "玉峰", sid: "1140H001" },
+            { key: "sanguang", kw: "稜角", sid: "" },
+            { key: "lanyang", kw: "家源橋", sid: "" },
+            { key: "shangping", kw: "上坪", sid: "" }
           ];
 
           async function run() {
@@ -36,43 +36,40 @@ jobs:
 
             for (const t of targets) {
               try {
-                const filter = encodeURIComponent("substringof(\x27" + t.keyword + "\x27,name)");
-                const expand = encodeURIComponent("Datastreams/Observations($top=48;$orderby=phenomenonTime desc)");
-                const url = base + "?$filter=" + filter + "&$expand=" + expand;
+                let cond = "substringof(\x27水位\x27,name) and substringof(\x27" + t.kw + "\x27,Thing/name)";
+                if (t.sid) {
+                  cond = "substringof(\x27水位\x27,name) and (substringof(\x27" + t.kw + "\x27,Thing/name) or Thing/properties/StationID eq \x27" + t.sid + "\x27)";
+                }
+                const url = base + "?$filter=" + encodeURIComponent(cond) + "&$expand=" + encodeURIComponent("Thing,Observations($top=48;$orderby=phenomenonTime desc)");
 
                 const res = await fetch(url);
-                const json = await res.json();
-                const things = json.value || [];
+                const text = await res.text();
+                if (!text.trim().startsWith("{")) {
+                  console.log("Non-JSON response for " + t.key + ": " + text.slice(0, 120));
+                  continue;
+                }
 
-                for (const thing of things) {
-                  const dsList = thing.Datastreams || [];
-                  for (const ds of dsList) {
-                    const obs = ds.Observations || [];
-                    const valid = obs.filter(o => {
-                      const v = parseFloat(o.result);
-                      return !isNaN(v) && v >= t.min && v <= t.max;
+                const json = JSON.parse(text);
+                const dsList = json.value || [];
+                console.log(t.key + " matched datastreams: " + dsList.length);
+
+                for (const ds of dsList) {
+                  const obs = ds.Observations || [];
+                  const valid = obs.filter(o => !isNaN(parseFloat(o.result)));
+                  if (valid.length > 0) {
+                    const sorted = valid.reverse().map(o => {
+                      const d = new Date(new Date(o.phenomenonTime).getTime() + 8 * 3600 * 1000);
+                      const timeStr = d.toISOString().replace("T", " ").slice(5, 16);
+                      const stCode = (ds.Thing && ds.Thing.properties && ds.Thing.properties.StationID) ? ds.Thing.properties.StationID : t.kw;
+                      return { t: timeStr, v: parseFloat(o.result), sid: stCode };
                     });
-
-                    if (valid.length > 0) {
-                      // 依時間由舊到新排序並轉換為台灣時間 (UTC+8)
-                      const sorted = valid.reverse().map(o => {
-                        const d = new Date(new Date(o.phenomenonTime).getTime() + 8 * 3600 * 1000);
-                        const timeStr = d.toISOString().replace("T", " ").slice(5, 16);
-                        return {
-                          t: timeStr,
-                          v: parseFloat(o.result),
-                          sid: (thing.properties && thing.properties.StationID) ? thing.properties.StationID : t.keyword
-                        };
-                      });
-                      hist[t.key] = sorted;
-                      console.log("Updated " + t.key + ": " + sorted.length + " points");
-                      break;
-                    }
+                    hist[t.key] = sorted;
+                    console.log("Saved " + t.key + ": " + sorted.length + " records, latest=" + sorted[sorted.length - 1].v);
+                    break;
                   }
-                  if (hist[t.key] && hist[t.key].length > 0) break;
                 }
               } catch (e) {
-                console.log("Error fetching " + t.key + ": " + e.message);
+                console.log("Error " + t.key + ": " + e.message);
               }
             }
 
