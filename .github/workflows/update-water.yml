@@ -19,8 +19,20 @@ jobs:
         run: |
           node -e '
           const fs = require("fs");
-          const url = "https://opendata.wra.gov.tw";
-          fetch(url).then(r => r.json()).then(list => {
+          const url = "https://wra.gov.tw";
+          fetch(url, {
+            headers: {
+              "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
+              "Accept": "application/json, text/plain, */*"
+            }
+          }).then(async r => {
+            const text = await r.text();
+            if (!text.trim().startsWith("[")) {
+              console.log("Blocked or invalid response:", text.slice(0, 200));
+              process.exit(1);
+            }
+            return JSON.parse(text);
+          }).then(list => {
             if (!Array.isArray(list)) process.exit(0);
             let hist = {};
             try { hist = JSON.parse(fs.readFileSync("history.json", "utf8")); } catch (e) {}
@@ -46,7 +58,7 @@ jobs:
                 const val = parseFloat(st.waterlevel);
                 const timeStr = (st.datetime || new Date().toISOString()).replace("T", " ").slice(5, 16);
                 if (!hist[t.key]) hist[t.key] = [];
-                const last = hist[t.key].slice(-1)[0];
+                const last = hist[t.key].slice(-1);
                 if (!last || last.t !== timeStr) {
                   hist[t.key].push({ t: timeStr, v: val, sid: st.stationid.trim() });
                   if (hist[t.key].length > 144) hist[t.key].shift();
@@ -55,6 +67,7 @@ jobs:
             });
 
             fs.writeFileSync("history.json", JSON.stringify(hist, null, 2));
+            console.log("Successfully updated history.json!");
           });
           '
 
