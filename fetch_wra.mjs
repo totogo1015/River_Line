@@ -13,8 +13,7 @@ const STATIONS = {
 };
 
 function formatDateParam(date) {
-    // 轉為台北時間 YYYY-MM-DD HH:mm:ss
-    const parts = new Intl.DateTimeFormat('sv-SE', {
+    return new Intl.DateTimeFormat('sv-SE', {
         timeZone: 'Asia/Taipei',
         year: 'numeric',
         month: '2-digit',
@@ -24,11 +23,9 @@ function formatDateParam(date) {
         second: '2-digit',
         hour12: false
     }).format(date);
-    return parts.replace(' ', '+');
 }
 
 function formatShortTime(isoStr) {
-    // "2026-12-03T04:10:00" -> "12-03 04:10"
     if (!isoStr || typeof isoStr !== 'string') return '';
     return isoStr.replace('T', ' ').slice(5, 16);
 }
@@ -36,25 +33,17 @@ function formatShortTime(isoStr) {
 async function run() {
     const browser = await chromium.launch({
         headless: true,
-        args: [
-            '--no-sandbox',
-            '--disable-setuid-sandbox',
-            '--disable-dev-shm-usage'
-        ]
+        args: ['--no-sandbox', '--disable-setuid-sandbox', '--disable-dev-shm-usage']
     });
 
     const context = await browser.newContext({
-        userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
-        locale: 'zh-TW',
-        timezoneId: 'Asia/Taipei',
-        viewport: { width: 1440, height: 900 }
+        timezoneId: 'Asia/Taipei'
     });
 
     const page = await context.newPage();
 
     console.log('開啟水文資訊網建立工作階段...');
     await page.goto(TARGET_URL, { waitUntil: 'networkidle', timeout: 60000 });
-    await page.waitForTimeout(2000);
 
     const now = new Date();
     const yesterday = new Date(now.getTime() - 24 * 3600 * 1000);
@@ -70,7 +59,12 @@ async function run() {
     }
 
     for (const [routeKey, stationId] of Object.entries(STATIONS)) {
-        const apiUrl = `https://web.wra.gov.tw/HyInfo/HydroInfoApi/api/client/hydro/WaterLevel/GetHisInfos?StationID=${encodeURIComponent(stationId)}&StartDate=${startStr}&EndDate=${endStr}`;
+        const params = new URLSearchParams({
+            StationID: stationId,
+            StartDate: startStr,
+            EndDate: endStr
+        });
+        const apiUrl = `https://web.wra.gov.tw/HyInfo/HydroInfoApi/api/client/hydro/WaterLevel/GetHisInfos?${params.toString()}`;
 
         try {
             const result = await page.evaluate(async (url) => {
@@ -89,7 +83,6 @@ async function run() {
                     }))
                     .filter(item => item.t.length >= 11);
 
-                // 依時間去重並保留最近 144 筆（約 24 小時每 10 分鐘一筆）
                 const mapByTime = new Map();
                 const prevList = Array.isArray(existingHistory[routeKey]) ? existingHistory[routeKey] : [];
                 for (const p of prevList) {
