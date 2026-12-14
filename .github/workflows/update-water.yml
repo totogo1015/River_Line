@@ -1,4 +1,4 @@
-name: Auto Update Water Level
+name: Update WRA Hydro Data via Browser
 
 on:
   schedule:
@@ -9,97 +9,31 @@ permissions:
   contents: write
 
 jobs:
-  update-data:
+  crawl:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Fetch Taiwan Civil IoT Water Level History
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Install dependencies and Playwright Chromium
         run: |
-          node -e '
-          const fs = require("fs");
-          const https = require("https");
+          npm init -y
+          npm install playwright
+          npx playwright install chromium --with-deps
 
-          function getJson(url) {
-            return new Promise((resolve, reject) => {
-              https.get(url, { rejectUnauthorized: false, timeout: 20000 }, (res) => {
-                let raw = "";
-                res.on("data", chunk => raw += chunk);
-                res.on("end", () => {
-                  try { resolve(JSON.parse(raw)); } catch (e) { resolve({}); }
-                });
-              }).on("error", reject);
-            });
-          }
+      - name: Run browser scraper
+        run: node fetch_wra.mjs
 
-          async function run() {
-            const base = "https://" + "sta.ci.taiwan.gov.tw/STA_WaterResource_v2/v1.0";
-            const targets = [
-              { key: "beishi", kw: "思源橋", sid: "1140H099", min: 260, max: 270 },
-              { key: "keelung", kw: "甕仔潭", sid: "1140H124", min: 74, max: 85 },
-              { key: "yufeng", kw: "玉峰", sid: "1140H001", min: 680, max: 695 },
-              { key: "sanguang", kw: "稜角", sid: "1140H002", min: 525, max: 540 },
-              { key: "lanyang", kw: "家源橋", sid: "2560H017", min: 360, max: 375 },
-              { key: "shangping", kw: "上坪", sid: "1300H014", min: 204, max: 216 }
-            ];
-
-            let hist = {};
-            try { hist = JSON.parse(fs.readFileSync("history.json", "utf8")); } catch (e) {}
-
-            // 使用 純 Node.js https.get 避免 $top 與 $expand 被 Shell 吃掉
-            const listUrl = base + "/Things?%24top=1000&%24expand=Datastreams";
-            const listJson = await getJson(listUrl);
-            const things = listJson.value || [];
-            console.log("Total Civil IoT stations loaded: " + things.length);
-
-            for (const t of targets) {
-              try {
-                const matched = things.find(th => {
-                  const rawStr = JSON.stringify(th);
-                  return (t.sid && rawStr.includes(t.sid)) || rawStr.includes(t.kw);
-                });
-
-                if (!matched || !matched.Datastreams || matched.Datastreams.length === 0) {
-                  console.log(t.key + ": station not found");
-                  continue;
-                }
-
-                const ds = matched.Datastreams.find(d => JSON.stringify(d).includes("水位") || JSON.stringify(d).toLowerCase().includes("level")) || matched.Datastreams;
-                const dsId = ds["@iot.id"];
-
-                const obsUrl = base + "/Datastreams(" + dsId + ")/Observations?%24top=48&%24orderby=phenomenonTime%20desc";
-                const obsJson = await getJson(obsUrl);
-                const obs = obsJson.value || [];
-
-                const valid = obs.filter(o => {
-                  const v = parseFloat(o.result);
-                  return !isNaN(v) && v >= t.min && v <= t.max;
-                });
-
-                if (valid.length > 0) {
-                  const sorted = valid.reverse().map(o => {
-                    const d = new Date(new Date(o.phenomenonTime).getTime() + 8 * 3600 * 1000);
-                    const timeStr = d.toISOString().replace("T", " ").slice(5, 16);
-                    const stCode = (matched.properties && (matched.properties.StationID || matched.properties.stationID)) || t.sid || t.kw;
-                    return { t: timeStr, v: parseFloat(o.result), sid: stCode };
-                  });
-                  hist[t.key] = sorted;
-                  console.log("Saved " + t.key + " (" + matched.name + "): " + sorted.length + " records, latest=" + sorted[sorted.length - 1].v);
-                }
-              } catch (e) {
-                console.log("Error " + t.key + ": " + e.message);
-              }
-            }
-
-            fs.writeFileSync("history.json", JSON.stringify(hist, null, 2));
-          }
-          run();
-          '
-
-      - name: Commit and push updated history
-        run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "github-actions[bot]@://github.com"
-          git add history.json
-          git diff --quiet && git diff --staged --quiet || (git commit -m "Update water level history from Civil IoT" && git push)
+      - name: Upload debug artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: wra-browser-debug
+          path: |
+            debug_wra.json
+            wra_page.png
